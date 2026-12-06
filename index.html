@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>BLOK V3 SIMPLE</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{overflow:hidden;background:#87CEEB;font-family:Arial,sans-serif;touch-action:none}
+#game{position:fixed;inset:0}
+#hud{position:fixed;top:10px;left:10px;z-index:10;background:rgba(0,0,0,.75);color:#fff;padding:8px 12px;border-radius:12px;font-size:12px;line-height:1.6}
+#hud b{color:#FFE600}
+#cross{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);color:#fff;font-size:22px;text-shadow:0 0 6px #000}
+#controls{position:fixed;bottom:10px;left:0;right:0;z-index:10;display:flex;justify-content:space-between;padding:0 8px;align-items:flex-end}
+#dpad{display:grid;grid-template-columns:52px 52px 52px;grid-template-rows:52px 52px 52px;gap:5px}
+#actions{display:flex;flex-direction:column;gap:6px}
+.btn{width:52px;height:52px;border-radius:50%;border:2px solid #fff;background:rgba(0,0,0,.6);color:#fff;font-size:20px;display:flex;align-items:center;justify-content:center}
+.btn:active{background:#FFE600;color:#000}
+.btn.big{width:64px;height:54px;font-size:11px;font-weight:bold;text-align:center;line-height:1.1;border-radius:14px}
+.btn.on{background:#FFE600;color:#000}
+#topBtns{position:fixed;top:10px;right:8px;z-index:10;display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;max-width:210px}
+.mini{padding:7px 9px;border-radius:20px;border:2px solid #fff;background:rgba(0,0,0,.65);color:#fff;font-size:11px;font-weight:bold}
+#info{position:fixed;bottom:190px;left:50%;transform:translateX(-50%);z-index:10;background:rgba(0,0,0,.7);color:#fff;padding:6px 12px;border-radius:20px;font-size:11px;white-space:nowrap}
+#toast{position:fixed;top:40%;left:50%;transform:translate(-50%,-50%);z-index:20;background:#000;color:#fff;padding:12px 18px;border-radius:12px;font-weight:bold;display:none}
+#load{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:30;background:#000;color:#fff;padding:14px 20px;border-radius:12px}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="load">Loading 3D...</div>
+<div id="hud">🧱 <b>KOTA BLOK V3 SIMPLE</b><br>Blok: <span id="cBlok">0</span> | Bawa: <span id="cBawa">-</span><br>Pos: <span id="cPos">0,0</span></div>
+<div id="topBtns">
+<button class="mini" id="btnSimpan">💾 SIMPAN</button>
+<button class="mini" id="btnWarna">🎨 WARNA</button>
+<button class="mini" id="btnSuara">🔊 SUARA: ON</button>
+</div>
+<div id="cross">+</div>
+<div id="info">Geser layar = putar kamera 3D</div>
+<div id="toast"></div>
+<div id="controls">
+<div id="dpad">
+<div></div><div class="btn" data-k="up">⬆️</div><div></div>
+<div class="btn" data-k="left">⬅️</div><div class="btn" data-k="down">⬇️</div><div class="btn" data-k="right">➡️</div>
+<div></div><div class="btn" data-k="jump">🦘</div><div></div>
+</div>
+<div id="actions">
+<button class="btn big" id="btnAngkat">✋<br>ANGKAT</button>
+<button class="btn big" id="btnLetak">🧱<br>LETAK</button>
+<button class="btn big" id="btnLari">🏃<br>LARI</button>
+<button class="btn big" id="btnLompat">⬆️<br>LOMPAT</button>
+</div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+var audioCtx=null, suaraOn=true, lastStep=0;
+function initAudio(){ if(!audioCtx) audioCtx=new (window.AudioContext||window.webkitAudioContext)(); if(audioCtx.state=='suspended') audioCtx.resume(); }
+document.addEventListener('touchstart',initAudio,{once:true});
+function beep(f,d,t,v){ if(!suaraOn||!audioCtx) return; t=t||'square'; v=v||0.15; var o=audioCtx.createOscillator(), g=audioCtx.createGain(); o.type=t; o.frequency.value=f; g.gain.setValueAtTime(v,audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.01,audioCtx.currentTime+d); o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime+d); }
+function sLangkah(){ beep(180,0.08,'square',0.08); }
+function sLetak(){ beep(120,0.15,'square',0.2); setTimeout(function(){beep(80,0.2,'sine',0.2)},30); }
+function sAngkat(){ beep(400,0.1,'sine',0.15); setTimeout(function(){beep(600,0.12,'sine',0.15)},80); }
+function sLompat(){ beep(300,0.12,'sine',0.12); }
+document.getElementById('btnSuara').onclick=function(e){ suaraOn=!suaraOn; e.target.textContent=suaraOn?'🔊 SUARA: ON':'🔇 SUARA: OFF'; initAudio(); };
+var scene=new THREE.Scene(); scene.background=new THREE.Color(0x87ceeb); scene.fog=new THREE.Fog(0x87ceeb,45,120);
+var cam=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,0.1,500);
+var rend=new THREE.WebGLRenderer({antialias:true}); rend.setSize(innerWidth,innerHeight); rend.shadowMap.enabled=true; document.getElementById('game').appendChild(rend.domElement);
+scene.add(new THREE.AmbientLight(0xffffff,0.9));
+var sun=new THREE.DirectionalLight(0xffffff,1.3); sun.position.set(25,35,15); sun.castShadow=true; scene.add(sun);
+for(var i=0;i<6;i++){ var c=new THREE.Mesh(new THREE.BoxGeometry(7,1,3),new THREE.MeshLambertMaterial({color:0xffffff})); c.position.set(-30+i*12,20,-25); scene.add(c); }
+var player=new THREE.Group(); scene.add(player);
+var matPutih=new THREE.MeshLambertMaterial({color:0xffffff}); var matHitam=new THREE.MeshLambertMaterial({color:0x111111});
+function box(parent,w,h,d,mat,x,y,z){ var m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat); m.position.set(x,y,z); m.castShadow=true; m.receiveShadow=true; parent.add(m); return m; }
+var kakiKiri=box(player,0.38,0.7,0.38,matHitam,-0.28,0.35,0); var kakiKanan=box(player,0.38,0.7,0.38,matHitam,0.28,0.35,0);
+box(player,1,1,0.6,matPutih,0,1.2,0); box(player,0.32,0.9,0.32,matHitam,-0.68,1.2,0); box(player,0.32,0.9,0.32,matHitam,0.68,1.2,0);
+box(player,0.9,0.8,0.9,matPutih,0,2.1,0); box(player,0.15,0.2,0.05,matHitam,-0.2,2.15,0.46); box(player,0.15,0.2,0.05,matHitam,0.2,2.15,0.46); box(player,0.4,0.08,0.05,matHitam,0,1.85,0.46);
+var topi=new THREE.Mesh(new THREE.CylinderGeometry(0.55,0.6,0.55,16),matHitam); topi.position.set(0,2.78,0); topi.castShadow=true; player.add(topi);
+var pinggir=new THREE.Mesh(new THREE.CylinderGeometry(0.9,0.9,0.08,16),matHitam); pinggir.position.set(0,2.52,0); player.add(pinggir);
+var blocks={}; var colors=[0xff3333,0x33ff66,0x3333ff,0xffff33,0xff33ff,0x33ffff,0xffffff,0xff8800];
+var curColor=0, carried=null, carriedColor=0xffffff, blockCount=0;
+function key(x,y,z){ return x+','+y+','+z; }
+function addBlock(x,y,z,color,ground,keep){ var k=key(x,y,z); if(blocks[k]) return null; var m=new THREE.Mesh(new THREE.BoxGeometry(0.98,0.98,0.98),new THREE.MeshLambertMaterial({color:color})); m.position.set(x+0.5,y+0.5,z+0.5); m.castShadow=true; m.receiveShadow=true; m.userData={x:x,y:y,z:z,ground:ground,keep:keep}; scene.add(m); blocks[k]=m; blockCount++; return m; }
+function bangunKota(){
+  for(var x=-20;x<=20;x++){ addBlock(x,-1,0,0x333333,true,true); addBlock(x,-1,1,0x333333,true,true); addBlock(x,-1,-1,0xffffff,true,true); }
+  for(var z=-20;z<=20;z++){ addBlock(0,-1,z,0x333333,true,true); addBlock(1,-1,z,0x333333,true,true); }
+  for(var x=-8;x<=-4;x++) for(var z=5;z<=9;z++) addBlock(x,0,z,0xFFD700,true,true);
+  for(var x=-8;x<=-4;x++) for(var z=5;z<=9;z++) addBlock(x,1,z,0xFFEEEE,true,true);
+  addBlock(-6,2,7,0xff3333,true,true);
+  for(var x=5;x<=9;x++) for(var z=5;z<=9;z++) addBlock(x,0,z,0x33AAFF,true,true);
+  for(var x=5;x<=9;x++) addBlock(x,1,z,0xFFFFFF,true,true);
+  addBlock(7,2,7,0x3333ff,true,true);
+  for(var i=0;i<8;i++){ var lx=-15+i*4; addBlock(lx,0,-4,0x8B4513,true,true); addBlock(lx,1,-4,0x228B22,true,true); }
+  addBlock(2,0,3,0xff3333); addBlock(3,0,3,0x3333ff); addBlock(2,0,4,0xffff33); addBlock(4,0,3,0x33ff66);
+}
+function genGround(cx,cz){ for(var x=cx-12;x<cx+12;x++) for(var z=cz-12;z<cz+12;z++){ if(!blocks[key(x,-1,z)]){ if(Math.abs(z)<=1 && Math.abs(x)<=20) continue; var c=((x+z)%2==0)?0x5ED85E:0x4AC94A; addBlock(x,-1,z,c,true); } } }
+bangunKota(); genGround(0,0);
+document.getElementById('load').style.display='none';
+var keys={}; var lari=false, velY=0, onGround=true, px=0,pz=0,py=0;
+var camAngle=0, camDist=9, camHeight=5.5, dragging=false, lastX=0,lastY=0;
+var gameEl=document.getElementById('game');
+gameEl.addEventListener('touchstart',function(e){ if(e.touches.length==1){ dragging=true; lastX=e.touches[0].clientX; lastY=e.touches[0].clientY; }},{passive:true});
+gameEl.addEventListener('touchmove',function(e){ if(dragging&&e.touches.length==1){ camAngle-=(e.touches[0].clientX-lastX)*0.01; camHeight=Math.max(2,Math.min(12,camHeight-(e.touches[0].clientY-lastY)*0.02)); lastX=e.touches[0].clientX; lastY=e.touches[0].clientY; }},{passive:true});
+gameEl.addEventListener('touchend',function(){dragging=false});
+gameEl.addEventListener('mousedown',function(e){ dragging=true; lastX=e.clientX; lastY=e.clientY; });
+addEventListener('mousemove',function(e){ if(dragging){ camAngle-=(e.clientX-lastX)*0.01; camHeight=Math.max(2,Math.min(12,camHeight-(e.clientY-lastY)*0.02)); lastX=e.clientX; lastY=e.clientY; }});
+addEventListener('mouseup',function(){dragging=false});
+function bind(el,fn){ el.addEventListener('touchstart',function(e){e.preventDefault(); initAudio(); fn()},{passive:false}); el.addEventListener('mousedown',function(e){e.preventDefault(); fn()}); }
+function bindHold(el,on,off){ el.addEventListener('touchstart',function(e){e.preventDefault(); initAudio(); on()},{passive:false}); el.addEventListener('touchend',function(){off&&off()}); el.addEventListener('mousedown',function(e){e.preventDefault(); on()}); el.addEventListener('mouseup',function(){off&&off()}); el.addEventListener('mouseleave',function(){off&&off()}); }
+document.querySelectorAll('#dpad .btn').forEach(function(b){ var k=b.dataset.k; bindHold(b,function(){keys[k]=true; if(k=='jump')doJump();},function(){keys[k]=false}); });
+bind(document.getElementById('btnLompat'),doJump);
+var btnLari=document.getElementById('btnLari'); bind(btnLari,function(){lari=!lari; btnLari.classList.toggle('on',lari)});
+function doJump(){ if(onGround){ velY=8.5; onGround=false; sLompat(); } }
+function showToast(t){ var el=document.getElementById('toast'); el.textContent=t; el.style.display='block'; setTimeout(function(){el.style.display='none'},1800); }
+bind(document.getElementById('btnAngkat'),function(){
+  if(carried){ showToast('Udah bawa blok!'); return; }
+  var bx=Math.round(px), bz=Math.round(pz), target=null;
+  for(var dx=-1;dx<=1;dx++) for(var dz=-1;dz<=1;dz++) for(var dy=0;dy<=2;dy++){ var k=key(bx+dx,dy,bz+dz); if(blocks[k]&&!blocks[k].userData.ground&&!blocks[k].userData.keep){ target=blocks[k]; break; } if(target) break; }
+  if(!target){ showToast('Deketin blok bebas dulu!'); return; }
+  carriedColor=target.material.color.getHex(); scene.remove(target); delete blocks[key(target.userData.x,target.userData.y,target.userData.z)]; blockCount--;
+  carried=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshLambertMaterial({color:carriedColor})); carried.castShadow=true; carried.position.set(0,3.4,0); player.add(carried);
+  document.getElementById('cBawa').textContent='🧱'; sAngkat();
+});
+bind(document.getElementById('btnLetak'),function(){
+  if(!carried){ showToast('Angkat blok dulu!'); return; }
+  var dirX=Math.round(Math.sin(player.rotation.y)), dirZ=Math.round(Math.cos(player.rotation.y));
+  var tx=Math.round(px)+dirX, tz=Math.round(pz)+dirZ, ty=0; while(blocks[key(tx,ty,tz)]) ty++;
+  addBlock(tx,ty,tz,carriedColor); player.remove(carried); carried=null; document.getElementById('cBawa').textContent='-'; sLetak();
+});
+document.getElementById('btnWarna').onclick=function(){curColor=(curColor+1)%colors.length; showToast('Warna: '+curColor)};
+document.getElementById('btnSimpan').onclick=function(){ var arr=[]; for(var k in blocks){ var b=blocks[k]; if(!b.userData.ground&&!b.userData.keep) arr.push({x:b.userData.x,y:b.userData.y,z:b.userData.z,c:b.material.color.getHex()}); } localStorage.setItem('blokV3',JSON.stringify({px:px,pz:pz,blocks:arr})); showToast('💾 Tersimpan!'); };
+var last=performance.now(), anim=0;
+function loop(now){
+  var dt=Math.min(0.05,(now-last)/1000); last=now; anim+=dt;
+  var speed=lari?10:5; var mx=0,mz=0;
+  var fwdX=Math.sin(camAngle), fwdZ=Math.cos(camAngle);
+  if(keys.up){ mx+=-fwdX; mz+=-fwdZ; } if(keys.down){ mx+=fwdX; mz+=fwdZ; } if(keys.left){ mx+=-fwdZ; mz+=fwdX; } if(keys.right){ mx+=fwdZ; mz+=-fwdX; }
+  if(mx||mz){ var l=Math.hypot(mx,mz); mx/=l; mz/=l; px+=mx*speed*dt; pz+=mz*speed*dt; player.rotation.y=Math.atan2(mx,mz); kakiKiri.position.y=0.35+Math.abs(Math.sin(anim*10))*0.15; kakiKanan.position.y=0.35+Math.abs(Math.cos(anim*10))*0.15; if(now-lastStep>350){ lastStep=now; sLangkah(); } }
+  velY-=22*dt; py+=velY*dt;
+  var bx=Math.floor(px), bz=Math.floor(pz), groundY=0; if(blocks[key(bx,0,bz)]) groundY=1; if(blocks[key(bx,1,bz)]) groundY=2;
+  if(py<=groundY){ py=groundY; velY=0; onGround=true; }
+  player.position.set(px,py,pz);
+  genGround(Math.round(px),Math.round(pz));
+  var camX=px+Math.sin(camAngle)*camDist, camZ=pz+Math.cos(camAngle)*camDist;
+  cam.position.lerp(new THREE.Vector3(camX,py+camHeight,camZ),0.15); cam.lookAt(px,py+1.5,pz);
+  document.getElementById('cBlok').textContent=blockCount; document.getElementById('cPos').textContent=Math.round(px)+','+Math.round(pz);
+  rend.render(scene,cam); requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+addEventListener('resize',function(){cam.aspect=innerWidth/innerHeight; cam.updateProjectionMatrix(); rend.setSize(innerWidth,innerHeight)});
+</script>
+</body>
+</html>
